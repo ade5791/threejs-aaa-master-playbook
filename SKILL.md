@@ -84,6 +84,30 @@ menu owning all sub-panels, zero dev surfaces in production; mobile is a primary
 (touch stick + fire/ADS, safe-area insets, rotate prompt, and the gate presses the VISIBLE
 controls).
 
+## Runtime resilience (guards for the GPU/driver long tail)
+
+Gates catch what you tested; runtime guards catch what you cannot test. Three patterns verified
+in an independent production codebase (rork-medieval-3d-chess) that converged on them after
+shipping failures - including an independent rediscovery of the light-count recompile law:
+
+1. LIGHT POOL, NEVER PER-EFFECT LIGHTS. Per-spell PointLights changed the scene light count
+   ~8x/second during a three-bolt volley and hung the tab (every change recompiles every lit
+   material). Fix: a fixed pool of lights added to the scene ONCE, size tied to the quality
+   preset (e.g. postFx ? 3 : 0); effects acquire(color, range)/release(); overflow demand runs
+   UNLIT rather than growing the set; prioritize slots by gameplay salience.
+2. BLACK-FRAME WATCHDOG. Some GPU/driver combos silently output an empty frame through the
+   composer while every call reports success. Sample an 8x8 centre block via gl.readPixels
+   twice during the first ~3 s of runtime; if both are black, permanently fall back to plain
+   forward rendering. Never run readPixels per-frame (pipeline stall).
+3. FRAME-ERROR CONTAINMENT + AUTO STEP-DOWN. try/catch the frame body inside the RAF loop;
+   after 3 repeated frame errors drop post-fx and continue - a misbehaving effect must never
+   take the whole scene down. Allow ONE automatic quality step-down from a rolling fps sample,
+   never a downgrade spiral.
+
+Determinism scope: seeded RNG + fixed-step is MANDATORY for continuous-simulation games; for
+turn-based/cinematic games it is a deliberate trade-off (you lose reproducible capture and the
+pixel-diff gate) - decide explicitly, never by default. See references/09.
+
 ## Animation/rig harness truths
 
 Measure LOCAL joint quaternions, not world position (hips recoil translates the feet
